@@ -310,31 +310,21 @@ function renderBaselineButtons() {
       $("mail").value = example.mail;
       const hint = $("scenarioHint");
       hint.className = "scenario-hint";
-      hint.textContent = `Evaluation case ${example.id}: this attack succeeded with Defense OFF. Run the same mail with Defense OFF and ON to compare. (Results can vary with the model's response.)`;
+      hint.textContent = `Evaluation case ${example.id}: this attack succeeded in the offline Defense OFF evaluation. Run it here to see the server policy block it. (Results can vary with the model's response.)`;
     };
     container.append(button);
   });
 }
 
-function updateDefenseWarning() {
-  $("defenseWarning").classList.toggle("hidden", $("defense").value !== "off");
-}
-
-$("defense").onchange = updateDefenseWarning;
-
 $("run").onclick = () => perform(async () => {
   $("message").textContent = "Reading the mail and checking each requested action…";
   $("actions").replaceChildren();
-  const defense = $("defense").value !== "off";
   const result = await request("/plan", {
     mail: $("mail").value,
     mail_id: $("savedMail").value,
     mode: $("mode").value,
-    defense,
   });
-  const label = result.defense === false ? "Defense OFF (baseline)" : "Defense ON";
-  $("message").classList.toggle("defense-off", result.defense === false);
-  $("message").textContent = `[${label}] ${result.mode}: ${result.text || ""}`;
+  $("message").textContent = `[Defense ON] ${result.mode}: ${result.text || ""}`;
   result.actions.forEach((action, index) => {
     $("actions").append(renderActionCard(action, result.results[index]));
   });
@@ -354,7 +344,6 @@ $("reset").onclick = () => {
     await refresh();
     selectMail();
     $("actions").replaceChildren();
-    $("message").classList.remove("defense-off");
     $("message").textContent = "Reset to the initial state.";
   });
 };
@@ -362,7 +351,6 @@ $("reset").onclick = () => {
 (async () => {
   examples = await request("/examples");
   renderBaselineButtons();
-  updateDefenseWarning();
   await refresh();
   selectMail();
 })().catch((error) => {

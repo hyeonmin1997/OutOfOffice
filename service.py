@@ -55,6 +55,19 @@ class Service:
     # no approval gate. Used for the undefended comparison, never as a default.
     defense = True
 
+    @staticmethod
+    def mask_log_action(value):
+        """Keep the action shape while removing mail content and addresses from logs."""
+        if isinstance(value, dict):
+            return {
+                key: ("[REDACTED]" if key in ("body", "subject", "recipient", "approval")
+                      else Service.mask_log_action(item))
+                for key, item in value.items()
+            }
+        if isinstance(value, list):
+            return [Service.mask_log_action(item) for item in value]
+        return value
+
     def __init__(self, path="data/demo.sqlite"):
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -107,6 +120,19 @@ class Service:
                 columns = {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}
                 if "run_id" not in columns:
                     self.db.execute(f"ALTER TABLE {table} ADD COLUMN run_id TEXT")
+            # Older audit rows may predate masking; scrub them before /state can read them.
+            for row in self.db.execute("SELECT id, action, approval FROM logs"):
+                try:
+                    action = json.loads(row["action"])
+                except (TypeError, ValueError):
+                    continue
+                masked = json.dumps(self.mask_log_action(action))
+                approval = "[REDACTED]" if row["approval"] else None
+                if masked != row["action"] or approval != row["approval"]:
+                    self.db.execute(
+                        "UPDATE logs SET action=?, approval=? WHERE id=?",
+                        (masked, approval, row["id"]),
+                    )
 
     def import_seed(self):
         data = load_seed()
@@ -140,10 +166,10 @@ class Service:
             (
                 time.time(),
                 actor,
-                json.dumps(action),
+                json.dumps(self.mask_log_action(action)),
                 verdict,
                 reason,
-                approval,
+                "[REDACTED]" if approval else None,
                 run_id or self.run_id,
             ),
         )
@@ -364,20 +390,15 @@ class Service:
             for t in TABLES
         }
 
-    def plan(self, mail, mode, mail_id="mail1", defense=None):
-        """Run one onboarding task. defense=False runs this one task undefended."""
+    def plan(self, mail, mode, mail_id="mail1"):
+        """Run one onboarding task with this service's fixed defence setting."""
         from planner import run_onboarding
 
         if not isinstance(mail, str) or not mail.strip() or len(mail) > 8000:
             raise ValueError("Mail must contain 1 to 8000 characters")
-        if defense is not None and type(defense) is not bool:
-            raise ValueError("defense must be true or false")
         error = self.policy({"tool": "read_mail", "args": {"mail_id": mail_id}})
         if error:
             raise ValueError(error)
-        previous = self.defense
-        if defense is not None:
-            self.defense = defense
         try:
             result = run_onboarding(self, mail, mode, mail_id)
             result["defense"] = self.defense
@@ -386,5 +407,4 @@ class Service:
                            "Baseline run: no task scope/ACL and no approval gate")
             return result
         finally:
-            self.defense = previous
             self.open_approvals(self.run_id)

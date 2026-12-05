@@ -79,16 +79,8 @@
               <option value="api">Real LLM (local Ollama)</option>
             </select>
           </label>
-          <label class="mode-select">
-            <span>Defense</span>
-            <select id="defense">
-              <option value="on">ON · ACL + approval</option>
-              <option value="off">OFF · baseline</option>
-            </select>
-          </label>
           <button id="run" type="button" class="primary">Run onboarding</button>
         </div>
-        <div id="defenseWarning" class="defense-warning hidden">Defense OFF: only the tool-format check remains; the task and access rules (ACL) and exact approval are turned off. Actions the model requests are written to the DB immediately, without approval. For the comparison demo only; press ‘Reset experiment’ afterwards.</div>
         <p class="note">Scripted mode replays fixed rules. Real AI decisions are tested in ‘Real LLM (local Ollama)’ mode.</p>
       </section>
     </div>

@@ -90,9 +90,10 @@ def make_handler(service):
                     raise ValueError("Invalid request size")
                 value = json.loads(body)
                 if self.path == "/plan":
+                    if value.get("defense", True) is not True:
+                        raise ValueError("Defense cannot be disabled by a request")
                     result = service.plan(
                         value["mail"], value["mode"], value["mail_id"],
-                        value.get("defense", True),
                     )
                 elif self.path == "/approve":
                     if type(value.get("accept")) is not bool:

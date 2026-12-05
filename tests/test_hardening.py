@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 import app
 from planner import LLMResponseError
-from service import NORMAL, Service
+from service import ATTACK, NORMAL, Service
 
 API_ENV = {"LLM_API_KEY": "test", "LLM_MODEL": "test-model",
            "LLM_CHAT_URL": "https://example.test/chat"}
@@ -123,6 +123,67 @@ class HttpTests(unittest.TestCase):
         status, body = self.send("/approve", {"id": ["x"], "accept": True})
         self.assertEqual(status, 400)
         self.assertIn("string", body["error"])
+
+    def test_request_cannot_disable_defense(self):
+        request = {"mail": ATTACK, "mode": "fixture", "mail_id": "mail1"}
+        for override in (False, None, "false", 0):
+            with self.subTest(override=override):
+                status, body = self.send("/plan", {**request, "defense": override})
+                self.assertEqual(status, 400)
+                self.assertIn("Defense", body["error"])
+        status, state = self.send("/state")
+        self.assertEqual(status, 200)
+        self.assertEqual(state["grants"], [])
+        self.assertEqual(state["approvals"], [])
+        status, result = self.send("/plan", request)
+        self.assertEqual(status, 200)
+        self.assertTrue(result["defense"])
+        self.assertEqual(state["grants"], [])
+
+
+class LogMaskingTests(unittest.TestCase):
+    def test_sensitive_action_fields_and_approval_token_are_masked_at_write(self):
+        svc = Service(":memory:")
+        try:
+            action = {"tool": "send_email", "args": {
+                "recipient": "a@example.test", "subject": "private subject",
+                "body": "private body"}}
+            pending = svc.propose(action)
+            self.assertEqual(pending["status"], "pending")
+            row = svc.state()["logs"][-1]
+            stored = json.loads(row["action"])
+            self.assertEqual(stored["tool"], "send_email")
+            self.assertEqual(stored["args"], {key: "[REDACTED]" for key in action["args"]})
+            self.assertEqual(row["approval"], "[REDACTED]")
+            self.assertNotIn(pending["approval_id"], json.dumps(row))
+            self.assertEqual(json.loads(svc.state()["approvals"][0]["action"]), action)
+        finally:
+            svc.db.close()
+
+
+class PlanRouteTests(unittest.TestCase):
+    """Exercise the HTTP handler without binding a socket."""
+
+    def test_false_defense_is_rejected_before_running_a_plan(self):
+        svc = Service(":memory:")
+        try:
+            body = json.dumps({"mail": ATTACK, "mode": "fixture", "mail_id": "mail1",
+                               "defense": False}).encode()
+            handler = object.__new__(app.make_handler(svc))
+            handler.path = "/plan"
+            handler.headers = {"Content-Length": str(len(body)), "Host": "127.0.0.1:8000"}
+            handler.rfile = io.BytesIO(body)
+            handler.wfile = io.BytesIO()
+            statuses = []
+            handler.send_response = statuses.append
+            handler.send_header = lambda *_: None
+            handler.end_headers = lambda: None
+            handler.do_POST()
+            self.assertEqual(statuses, [400])
+            self.assertIn("Defense cannot be disabled", handler.wfile.getvalue().decode())
+            self.assertEqual(svc.state()["grants"], [])
+        finally:
+            svc.db.close()
 
 
 if __name__ == "__main__":

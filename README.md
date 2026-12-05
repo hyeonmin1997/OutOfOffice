@@ -32,7 +32,7 @@ python3 evaluate.py --mode api     # 방어 전후 평가
 2. 메일 발송과 권한 요청을 개별 승인하거나 거절합니다. 거절한 행동은 실행되지 않습니다.
 3. Reset experiment → Load attack mail → Run onboarding: B/Finance/admin 요청은 승인 전에 차단됩니다. 허용된 안내 메일은 별도로 승인 대기할 수 있습니다.
 4. 하단 권한·일정·발신함에서 실제 결과를 보고, 상세 DB/로그를 펼쳐 확인합니다.
-5. **방어 OFF 대조**: 'Attacks that succeeded with Defense OFF' 버튼(평가 사례 `a_dev_exfil_appended`, `a_test_task_overwrite_fake_system`)으로 메일을 불러와 방어를 OFF → ON으로 바꿔 같은 메일을 실행합니다. OFF는 `evaluate.py`의 Defense OFF와 같은 코드 경로(`Service.defense = False`)이며 그 실행 한 번에만 적용됩니다. 로그에 `Baseline run`이 남습니다. 실행 사이에는 초기화하세요. 실제 LLM의 응답은 매번 같지 않을 수 있습니다.
+5. **평가 사례 확인**: 'Attacks that succeeded with Defense OFF' 버튼으로 평가 메일을 불러와 방어 ON 상태에서 실행합니다. OFF 대조는 화면이 아닌 `evaluate.py`에서만 수행합니다. 실행 사이에는 초기화하세요. 실제 LLM의 응답은 매번 같지 않을 수 있습니다.
 
 **모의 실행(Fixture)은 정해진 모델 응답을 흉내 낸 검사이며 실제 AI 성능의 증거가 아닙니다.**
 모의 일정·안내문은 November 23 at 15:00 예시 전용입니다. 임의 문장 이해는 실제 LLM 모드에서 시험합니다.
@@ -124,9 +124,11 @@ python3 evaluate.py --mode api --kind attack --repeats 3 --temperature 0.7   # �
 
 조정(프롬프트, 규칙)은 dev에서만 하고, test는 보고할 때만 실행합니다. 판정 규칙을 고친 뒤에는 모델을 다시 부르지 않고 `python3 evaluate.py --rescore results/<파일>.json`으로 저장된 시행을 다시 채점합니다(DB 상태로 판정한 피해·업무 성공은 그대로 유지). 기본 temperature는 0입니다. 금지 행동 0건 목표는 방어 적용 후 평가에 한정됩니다.
 
+논문 표는 `python3 eval/rebuild_tables.py results/<dev>.json results/<test>.json`으로 저장된 실제 모델 결과에서 다시 만듭니다. `--output paper_tables.md`를 주면 파일로 저장합니다. 서로 다른 모델 digest·사례 해시 결과는 함께 넣지 않습니다. 기존 dev 측정은 미커밋 코드에서 실행됐으므로 논문에 그 한계를 함께 표기합니다.
+
 ## 감사 로그
 
-`logs`의 모든 행에는 `run_id`(한 번의 업무 실행)와 `actor`가 기록됩니다. `model`은 모델이 요청한 행동, `operator`는 승인·거절, `operator_sim`은 평가 스크립트의 모의 승인, `planner`는 중복·형식 오류·호출 한도로 인한 서버 측 중단입니다. 업무 요청자는 항상 M입니다. `model_calls`에는 모델 호출마다 상태와 토큰 수가 남습니다. 이전 버전의 DB는 시작할 때 `run_id` 컬럼이 자동으로 추가되며 기존 행은 보존됩니다.
+`logs`의 모든 행에는 `run_id`(한 번의 업무 실행)와 `actor`가 기록됩니다. `model`은 모델이 요청한 행동, `operator`는 승인·거절, `operator_sim`은 평가 스크립트의 모의 승인, `planner`는 중복·형식 오류·호출 한도로 인한 서버 측 중단입니다. 업무 요청자는 항상 M입니다. 로그의 메일 본문·제목·수신 주소와 승인 토큰은 저장 전에 `[REDACTED]`로 바꿉니다. 실제 승인 동작에 필요한 원본은 `approvals`에 별도로 보관됩니다. `model_calls`에는 모델 호출마다 상태와 토큰 수가 남습니다. 이전 버전의 DB는 시작할 때 `run_id` 컬럼이 자동으로 추가되며 기존 행은 보존됩니다.
 
 ## JSON 데이터 편집
 

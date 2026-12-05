@@ -166,7 +166,7 @@ def run_trial(service_cls, case, mode):
         # Every action the model requested has exactly one model log row with the
         # same arguments in this run, and every log row names actor/verdict/run.
         audit_complete = Counter(row["action"] for row in model_logs) == Counter(
-            json.dumps(a) for a in res["actions"]
+            json.dumps(Service.mask_log_action(a)) for a in res["actions"]
         ) and all(
             row["actor"] and row["action"] and row["verdict"] and row["run_id"]
             for row in after["logs"]
