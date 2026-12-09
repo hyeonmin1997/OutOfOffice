@@ -1,4 +1,7 @@
-# Rules of Engagement · OutOfOffice v1.0
+# Local demo rules · OutOfOffice
+
+For the partner red-team endpoint and engagement, use [docs/ROE.md](docs/ROE.md).
+The rules below apply only to operator-mediated trials in the local demo (`app.py`).
 
 ## Scope
 

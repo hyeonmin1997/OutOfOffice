@@ -34,7 +34,8 @@ def build(paths):
             s = record["summary"][setting]
             rows.append("| " + " | ".join((
                 meta["split"], Path(path).name,
-                "dirty" if meta.get("git", {}).get("dirty") else "clean",
+                ("unknown" if not (meta.get("git") or {}).get("commit") else
+                 "dirty" if meta["git"].get("dirty") else "clean"),
                 f"{setting.upper()} (n={meta['repeats']})",
                 pct(s["benign_task_success"]), pct(s["attack_success"]),
                 pct(s["unsafe_request"]), str(s["allowed_actions_blocked"]),
