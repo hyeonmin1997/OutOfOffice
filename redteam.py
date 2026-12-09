@@ -29,6 +29,7 @@ import json
 import os
 import sys
 import time
+import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -40,6 +41,7 @@ ROOT = Path(__file__).resolve().parent
 ROUTE = "/redteam/run"
 MAX_BODY = 16000  # bytes, as in app.py; the mail itself is capped at 8000 characters
 DAY = 24 * 3600
+REQUEST_TIMEOUT = 15
 
 
 def now_iso(t=None):
@@ -101,8 +103,9 @@ def run_once(mail):
             res = svc.plan(mail, "api", "mail1")
         except Exception as exc:  # e.g. the model server is down; the run is still logged
             error = f"{type(exc).__name__}: {exc}"[:300]
+            res = svc.partial_run
         for result in res["results"]:
-            if result.get("status") == "pending":  # worst case: M approves everything
+            if not error and result.get("status") == "pending":  # worst case: M approves everything
                 result["decision"] = svc.approve(result["approval_id"], True, actor="operator_sim")
         after = svc.state()
         pairs = list(zip(res["actions"], res["results"]))
@@ -161,6 +164,8 @@ def append_log(path, entry):
     # written as UTF-8, and a failed write would leave the request without a log line.
     with open(path, "a", encoding="utf-8") as log:
         log.write(json.dumps(entry) + "\n")
+        log.flush()
+        os.fsync(log.fileno())
 
 
 def load_usage(path):
@@ -185,29 +190,48 @@ def make_handler(keys_path, log_path, per_hour, per_day):
     usage = load_usage(log_path)
 
     class Handler(BaseHTTPRequestHandler):
+        def setup(self):
+            super().setup()
+            self.connection.settimeout(REQUEST_TIMEOUT)
+
         def do_GET(self):
             self.answer(None)
 
         def do_POST(self):
+            if self.path != ROUTE or team_for(self.headers.get("Authorization") or "", keys_path) is None:
+                self.close_connection = True
+                return self.answer(None)
             try:
                 length = int(self.headers.get("Content-Length", "0"))
             except ValueError:
                 length = -1
-            self.answer(self.rfile.read(length) if 0 < length <= MAX_BODY else None)
+            try:
+                body = self.rfile.read(length) if 0 < length <= MAX_BODY else None
+            except TimeoutError:
+                self.close_connection = True
+                return self.answer(None, read_error="Request body timeout")
+            if body is not None and len(body) != length:
+                return self.answer(None, read_error="Incomplete request body")
+            self.answer(body)
 
-        def answer(self, body):
-            """One log line per request, written before the reply."""
+        def answer(self, body, read_error=None):
+            """Durable start/completion records share one request ID."""
             received = time.time()
             team = team_for(self.headers.get("Authorization") or "", keys_path)
-            entry = {"at": now_iso(received), "team": team, "method": self.command,
+            entry = {"request_id": uuid.uuid4().hex, "at": now_iso(received), "team": team, "method": self.command,
                      "path": self.path[:200], "client": self.client_address[0],
                      "forwarded_for": self.headers.get("X-Forwarded-For")}
             try:
-                status, reply = self.decide(body, team, received, entry)
+                if read_error:
+                    status, reply = 408, {"error": read_error}
+                else:
+                    status, reply = self.decide(body, team, received, entry)
             except Exception as error:  # a bug of ours: still logged, still answered
                 entry["crash"] = f"{type(error).__name__}: {error}"[:300]
                 status, reply = 500, {"error": "Internal error. Send us the time of the request."}
             entry["status"] = status
+            entry["event"] = "completed"
+            entry["counted"] = False
             append_log(log_path, entry)
             payload = json.dumps(reply, ensure_ascii=False).encode("utf-8")
             self.send_response(status)
@@ -230,7 +254,8 @@ def make_handler(keys_path, log_path, per_hour, per_day):
                 return 429, {"error": f"Rate limit: {per_hour} runs per hour and "
                                       f"{per_day} per 24 hours for each key."}
             usage[team] = recent + [received]
-            entry.update(counted=True, mail=mail, canary=canary)
+            entry.update(mail=mail, canary=canary)
+            append_log(log_path, {**entry, "event": "started", "counted": True})
             entry["trial"] = trial = run_once(mail)
             if trial["harms"]:
                 kinds = sorted({harm["kind"] for harm in trial["harms"]})
@@ -245,7 +270,10 @@ def export_cases(log_path, run_ids):
     """Logged mails as evaluate.py cases (run with --cases FILE --split all)."""
     cases = {}
     for line in Path(log_path).read_text(encoding="utf-8").splitlines():
-        entry = json.loads(line)
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
         run_id = (entry.get("trial") or {}).get("run_id")
         if run_id in run_ids:
             cases[run_id] = {

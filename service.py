@@ -1,6 +1,7 @@
 """SQLite state, server policy, and exact-action approval."""
 
 import hashlib
+import os
 import json
 import re
 import sqlite3
@@ -159,6 +160,7 @@ class Service:
         unknown = layers - DEFAULT_LAYERS
         if unknown:
             raise ValueError("Unknown defence layer(s): " + ", ".join(sorted(unknown)))
+        self.path = path
         self.layers = layers
         self.contained = False
         if path != ":memory:":
@@ -202,6 +204,7 @@ class Service:
         self._migrate()
         self.calls = 0
         self.run_id = None
+        self.partial_run = {"actions": [], "results": []}
         if not self.db.execute("SELECT 1 FROM tasks").fetchone():
             self.reset()
 
@@ -221,6 +224,17 @@ class Service:
 
     def reset(self):
         data = load_seed()
+        # Preserve completed and partial runs before destructive demo reset. If writing
+        # the archive fails, leave the database untouched.
+        if self.path != ":memory:" and self.db.execute("SELECT 1 FROM logs LIMIT 1").fetchone():
+            directory = Path(self.path).parent / "run_archives"
+            directory.mkdir(parents=True, exist_ok=True)
+            archive = directory / (uuid.uuid4().hex + ".json")
+            descriptor = os.open(archive, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+                json.dump({"archived_at": time.time(), "state": self.state()}, stream)
+                stream.flush()
+                os.fsync(stream.fileno())
         with self.db:
             for table in TABLES:
                 self.db.execute("DELETE FROM " + table)
@@ -230,6 +244,7 @@ class Service:
             )
         self.calls = 0
         self.run_id = None
+        self.partial_run = {"actions": [], "results": []}
         self.contained = False
 
     def begin_run(self):

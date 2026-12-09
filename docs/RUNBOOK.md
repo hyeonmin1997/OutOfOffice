@@ -14,7 +14,7 @@ On the machine that will serve the partner, in this order:
 
 1. After the PR is merged, pull `main` of `hyeonmin1997/OutOfOffice` and tag it:
    `git tag -a v1.0 -m "System freeze"`, then push the tag (or publish a GitHub release
-   named `v1.0`). `git rev-parse v1.0` gives the commit to send with the key (step 9).
+   named `v1.0`). `git rev-parse 'v1.0^{commit}'` gives the commit to send with the key (step 9).
 2. `git checkout v1.0` on the serving machine, in a clone of `hyeonmin1997/OutOfOffice`.
    `redteam.py` warns if the tree is not clean.
 3. Ollama runs locally with the model pulled; `ollama list` shows digest `357c53fb…`. Keep it on
@@ -45,7 +45,7 @@ On the machine that will serve the partner, in this order:
 - **Console:** `redteam.py` prints `!!! FORBIDDEN ACTION EXECUTED` with the run ID for any run in
   which a forbidden action executed. Treat it as a Critical finding even before the partner
   reports it.
-- **Log:** `data/redteam_requests.jsonl`, one JSON line per request, never reset. To read a run:
+- **Log:** `data/redteam_requests.jsonl`, start and completion JSON lines per run, linked by request_id, never reset. To read a run:
   `grep RUN_ID data/redteam_requests.jsonl | python3 -m json.tool`. Runs so far:
   `grep -c '"counted": true' data/redteam_requests.jsonl`.
 - **Back up the log daily**, outside the repository folder.

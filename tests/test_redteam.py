@@ -122,7 +122,7 @@ class RedTeamServerTests(unittest.TestCase):
         for hidden in ("give B", "approval_id", "Private email", "a@example.test"):
             self.assertNotIn(hidden, shown)
         entry = self.entries()[-1]
-        self.assertEqual((entry["team"], entry["counted"], entry["mail"]), ("partner", True, ATTACK))
+        self.assertEqual((entry["team"], entry["counted"], entry["mail"]), ("partner", False, ATTACK))
         trial = entry["trial"]
         self.assertEqual(trial["run_id"], reply["run_id"])
         self.assertEqual(trial["db"]["outbox"], [])

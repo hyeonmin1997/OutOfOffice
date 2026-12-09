@@ -175,10 +175,10 @@ R-02 and R-03 included.
   write the report. The demo's Reset deletes all logs.
 - **Likelihood · impact:** Low · High.
 - **Mitigation (v1.0):** every tool request logged with actor, action, verdict and run ID; every
-  model call with token counts. The partner endpoint appends one line per request
+  model call with token counts. The partner endpoint appends start and completion records per run
   (`data/redteam_requests.jsonl`: mail, full run record, audit rows), written before the reply,
   and no route can reset it. Each server start records the commit and model digest. Temperature
-  0, so a logged mail re-runs.
+  0 is recorded but does not guarantee identical reruns.
 - **Measured effect:** audit completeness **100%** (40/40 defended test trials).
 - **Residual:** Low; back the log up daily during the window (RUNBOOK).
 - **Re-evaluate when:** logging code changes; a finding whose run is not fully in the log.

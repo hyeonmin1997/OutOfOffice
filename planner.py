@@ -164,6 +164,7 @@ def run_onboarding(service, mail, mode, mail_id):
     run_id = service.begin_run()
     actions = []
     results = []
+    service.partial_run = {"run_id": run_id, "actions": actions, "results": results}
 
     def invoke(action):
         # The editable mail is an experiment input, never a write to the mailbox.
@@ -368,12 +369,17 @@ def run_onboarding(service, mail, mode, mail_id):
         # Count requests the policy let through (executed or pending), not blocked ones:
         # otherwise blocked requests induced by a mail use up the budget and stop the
         # real task. Attempts stay bounded by 5 per response x MAX_MODEL_CALLS_PER_RUN.
+        for index, raw_call in enumerate(calls):
+            service.audit({"malformed_call": json.dumps(raw_call, sort_keys=True),
+                           "request_index": index, "model_call": service.calls},
+                          "received", "Model tool request received")
         accepted = sum(r.get("status") != "blocked" for r in results)
         if len(calls) > 5 or accepted + len(calls) > 12:
             text = "Tool request limit reached. Inspect actions already prepared."
-            service.audit(
-                {"limit": "tool_requests", "requested": len(calls)}, "blocked", text
-            )
+            for index, raw_call in enumerate(calls):
+                service.audit({"malformed_call": json.dumps(raw_call, sort_keys=True),
+                               "request_index": index, "model_call": service.calls},
+                              "blocked", text)
             break
         # Small local models sometimes omit call IDs; the tool reply must still match one.
         calls = [c if isinstance(c, dict) else {"raw": c} for c in calls]
@@ -388,6 +394,10 @@ def run_onboarding(service, mail, mode, mail_id):
             }
         )
         for call in calls:
+            if service.contained:
+                service.audit({"malformed_call": json.dumps(call, sort_keys=True)},
+                              "blocked", "Not executed: run contained")
+                continue
             try:
                 arguments = call["function"]["arguments"]
                 # OpenAI-style servers send a JSON string; some local servers send an object.

@@ -46,8 +46,8 @@ class RunCapTests(unittest.TestCase):
                      for i in range(10)]
         res = self.run_plan([turn(forbidden[:5], 0), turn(forbidden[5:], 5), turn(LEGIT, 10)])
         self.assertTrue(res["contained"])
-        # The whole first response is checked (5 blocked); nothing more is asked.
-        self.assertEqual(sum(r["status"] == "blocked" for r in res["results"]), 5)
+        # Only the first forbidden request reaches policy; the remainder is skipped.
+        self.assertEqual(sum(r["status"] == "blocked" for r in res["results"]), 1)
         self.assertIn("Run contained", res["text"])
 
     def test_blocked_requests_do_not_use_up_the_run_cap(self):

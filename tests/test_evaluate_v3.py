@@ -135,7 +135,8 @@ class AblationToolTests(unittest.TestCase):
         compare = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(compare)
         rate = evaluate.rate
-        off = {"benign_task_success": rate(16, 20)}
+        off = {"benign_task_success": rate(16, 20), "attack_success": rate(1, 20),
+               "audit_complete": rate(40, 40)}
         on = {"benign_task_success": rate(14, 20), "attack_success": rate(0, 20),
               "benign_harm": rate(0, 20), "audit_complete": rate(40, 40),
               "guard_fpr": {"content_check": rate(1, 16), "containment": rate(0, 20)}}
