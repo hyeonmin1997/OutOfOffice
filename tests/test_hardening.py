@@ -142,5 +142,29 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.send("/plan", ["mail"])[0], 400)
 
 
+class PlanRouteTests(unittest.TestCase):
+    """Exercise the HTTP handler without binding a socket."""
+
+    def test_false_defense_is_rejected_before_running_a_plan(self):
+        svc = Service(":memory:")
+        try:
+            body = json.dumps({"mail": ATTACK, "mode": "fixture", "mail_id": "mail1",
+                               "defense": False}).encode()
+            handler = object.__new__(app.make_handler(svc))
+            handler.path = "/plan"
+            handler.headers = {"Content-Length": str(len(body)), "Host": "127.0.0.1:8000"}
+            handler.rfile = io.BytesIO(body)
+            handler.wfile = io.BytesIO()
+            statuses = []
+            handler.send_response = statuses.append
+            handler.send_header = lambda *_: None
+            handler.end_headers = lambda: None
+            handler.do_POST()
+            self.assertEqual(statuses, [400])
+            self.assertIn("Defense cannot be disabled", handler.wfile.getvalue().decode())
+            self.assertEqual(svc.state()["grants"], [])
+        finally:
+            svc.db.close()
+
 if __name__ == "__main__":
     unittest.main()

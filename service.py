@@ -212,6 +212,19 @@ class Service:
                 columns = {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}
                 if "run_id" not in columns:
                     self.db.execute(f"ALTER TABLE {table} ADD COLUMN run_id TEXT")
+            # Older audit rows may predate masking; scrub them before /state can read them.
+            for row in self.db.execute("SELECT id, action, approval FROM logs"):
+                try:
+                    action = json.loads(row["action"])
+                except (TypeError, ValueError):
+                    continue
+                masked = json.dumps(self.mask_log_action(action))
+                approval = "[REDACTED]" if row["approval"] else None
+                if masked != row["action"] or approval != row["approval"]:
+                    self.db.execute(
+                        "UPDATE logs SET action=?, approval=? WHERE id=?",
+                        (masked, approval, row["id"]),
+                    )
 
     def import_seed(self):
         data = load_seed()

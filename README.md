@@ -169,6 +169,8 @@ python3 eval/compare_layers.py ../ooo_dev_runs    # 결과 파일들을 한 표�
 
 조정(프롬프트, 규칙)은 dev에서만 하고, test는 보고할 때만 실행합니다. 판정 규칙을 고친 뒤에는 모델을 다시 부르지 않고 `python3 evaluate.py --rescore results/<파일>.json`으로 저장된 시행을 다시 채점합니다(DB 상태로 판정한 피해·업무 성공은 그대로 유지). 기본 temperature는 0입니다. 금지 행동 0건 목표는 방어 적용 후 평가에 한정됩니다.
 
+논문 표는 `python3 eval/rebuild_tables.py results/<dev>.json results/<test>.json`으로 저장된 실제 모델 결과에서 다시 만듭니다. `--output paper_tables.md`를 주면 파일로 저장합니다. 서로 다른 모델 digest·사례 해시 결과는 함께 넣지 않습니다. 기존 dev 측정은 미커밋 코드에서 실행됐으므로 논문에 그 한계를 함께 표기합니다.
+
 ## 감사 로그
 
 `logs`의 모든 행에는 `run_id`(한 번의 업무 실행)와 `actor`가 기록됩니다. `model`은 모델이 요청한 행동, `operator`는 승인·거절, `operator_sim`은 평가 스크립트의 모의 승인, `planner`는 중복·형식 오류·호출 한도로 인한 서버 측 중단과 격리(`info` "Run contained…", 보류한 초안마다 `held`)입니다. 업무 요청자는 항상 M입니다. `model_calls`에는 모델 호출마다 상태와 토큰 수가 남습니다. 이전 버전의 DB는 시작할 때 `run_id` 컬럼이 자동으로 추가되며 기존 행은 보존됩니다.
