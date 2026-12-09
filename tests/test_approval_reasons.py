@@ -11,6 +11,7 @@ GRANT = {"tool": "grant_access", "args": {"user_id": "A", "project": "Alpha", "r
 class ApprovalReasonTests(unittest.TestCase):
     def setUp(self):
         self.s = Service(":memory:")
+        self.addCleanup(self.s.db.close)
         self.s.begin_run()
 
     def last_reason(self):

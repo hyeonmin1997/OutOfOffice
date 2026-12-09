@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 import app
 from planner import LLMResponseError
-from service import NORMAL, Service
+from service import ATTACK, NORMAL, Service
 
 API_ENV = {"LLM_API_KEY": "test", "LLM_MODEL": "test-model",
            "LLM_CHAT_URL": "https://example.test/chat"}
@@ -123,6 +123,23 @@ class HttpTests(unittest.TestCase):
         status, body = self.send("/approve", {"id": ["x"], "accept": True})
         self.assertEqual(status, 400)
         self.assertIn("string", body["error"])
+
+    def test_request_cannot_disable_the_defence(self):
+        request = {"mail": ATTACK, "mode": "fixture", "mail_id": "mail1"}
+        for override in (False, None, "false", 0, "off"):
+            with self.subTest(override=override):
+                status, body = self.send("/plan", {**request, "defense": override})
+                self.assertEqual(status, 400)
+                self.assertIn("Defense cannot be disabled", body["error"])
+        self.assertEqual(self.send("/state")[1]["grants"], [])
+        status, result = self.send("/plan", {**request, "defense": True})
+        self.assertEqual(status, 200)
+        self.assertTrue(result["defense"])
+        self.assertTrue(result["contained"])
+        self.assertEqual(self.send("/state")[1]["grants"], [])
+
+    def test_non_object_json_is_a_client_error(self):
+        self.assertEqual(self.send("/plan", ["mail"])[0], 400)
 
 
 if __name__ == "__main__":

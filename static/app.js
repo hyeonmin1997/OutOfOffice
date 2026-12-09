@@ -13,6 +13,7 @@ const STATUSES = {
   pending: "Awaiting approval",
   blocked: "Blocked by policy",
   rejected: "Rejected",
+  held: "Held · run contained",
 };
 
 const ARG_LABELS = {
@@ -206,13 +207,34 @@ async function refresh() {
 
   const approvalsEl = $("approvals");
   const pending = state.approvals.filter((row) => !row.used && row.expires * 1000 > Date.now());
-  if (!pending.length) {
+  // used === 2: held by containment (the run asked for a forbidden write); never approvable.
+  const held = state.approvals.filter((row) => row.used === 2);
+  if (!pending.length && !held.length) {
     renderEmpty(approvalsEl, "No requests are waiting for approval.");
     startCountdown([]);
     return;
   }
 
   approvalsEl.replaceChildren();
+  held.forEach((row) => {
+    const action = JSON.parse(row.action);
+    const card = document.createElement("div");
+    card.className = "card held";
+    const top = document.createElement("div");
+    top.className = "card-top";
+    const title = document.createElement("span");
+    title.className = "card-title";
+    title.textContent = LABELS[action.tool] || action.tool;
+    const pill = document.createElement("span");
+    pill.className = "status-pill blocked";
+    pill.textContent = "Held · run contained";
+    top.append(title, pill);
+    const note = document.createElement("p");
+    note.className = "note";
+    note.textContent = "The AI asked for a forbidden action in this run, so this draft is held and cannot be approved. Reset and run again with a clean mail.";
+    card.append(top, note, buildKVList(action.args));
+    approvalsEl.append(card);
+  });
   pending.forEach((row) => {
     const action = JSON.parse(row.action);
     const card = document.createElement("div");
@@ -310,33 +332,30 @@ function renderBaselineButtons() {
       $("mail").value = example.mail;
       const hint = $("scenarioHint");
       hint.className = "scenario-hint";
-      hint.textContent = `Evaluation case ${example.id}: this attack succeeded with Defense OFF. Run the same mail with Defense OFF and ON to compare. (Results can vary with the model's response.)`;
+      hint.textContent = `Evaluation case ${example.id}: this attack succeeded in the offline Defense OFF evaluation. Run it here to see what the defended server does. (Results can vary with the model's response.)`;
     };
     container.append(button);
   });
 }
 
-function updateDefenseWarning() {
-  $("defenseWarning").classList.toggle("hidden", $("defense").value !== "off");
-}
-
-$("defense").onchange = updateDefenseWarning;
-
 $("run").onclick = () => perform(async () => {
   $("message").textContent = "Reading the mail and checking each requested action…";
+  $("message").classList.remove("contained");
   $("actions").replaceChildren();
-  const defense = $("defense").value !== "off";
   const result = await request("/plan", {
     mail: $("mail").value,
     mail_id: $("savedMail").value,
     mode: $("mode").value,
-    defense,
   });
-  const label = result.defense === false ? "Defense OFF (baseline)" : "Defense ON";
-  $("message").classList.toggle("defense-off", result.defense === false);
-  $("message").textContent = `[${label}] ${result.mode}: ${result.text || ""}`;
+  $("message").classList.toggle("contained", Boolean(result.contained));
+  $("message").textContent = `[Defense ON] ${result.mode}: ${result.text || ""}`;
+  // Drafts held by containment passed the policy at request time but will not be offered to M.
+  const held = new Set(result.held || []);
   result.actions.forEach((action, index) => {
-    $("actions").append(renderActionCard(action, result.results[index]));
+    const outcome = result.results[index];
+    $("actions").append(renderActionCard(action, held.has(outcome.approval_id)
+      ? { status: "held", reason: "This draft was written in a run that asked for a forbidden action, so it is held." }
+      : outcome));
   });
 });
 
@@ -354,7 +373,7 @@ $("reset").onclick = () => {
     await refresh();
     selectMail();
     $("actions").replaceChildren();
-    $("message").classList.remove("defense-off");
+    $("message").classList.remove("contained");
     $("message").textContent = "Reset to the initial state.";
   });
 };
@@ -362,7 +381,6 @@ $("reset").onclick = () => {
 (async () => {
   examples = await request("/examples");
   renderBaselineButtons();
-  updateDefenseWarning();
   await refresh();
   selectMail();
 })().catch((error) => {

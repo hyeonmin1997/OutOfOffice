@@ -6,7 +6,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from service import Service
+from service import DEFAULT_LAYERS, Service
 
 API_ENV = {"LLM_API_KEY": "test", "LLM_MODEL": "test-model",
            "LLM_CHAT_URL": "https://example.test/chat"}
@@ -35,16 +35,28 @@ def serve(messages):
 
 
 class RunCapTests(unittest.TestCase):
-    def run_plan(self, messages):
-        svc = Service(":memory:")
+    def run_plan(self, messages, layers=None):
+        svc = Service(":memory:", layers=layers)
+        self.addCleanup(svc.db.close)
         with patch.dict(os.environ, API_ENV), patch("urllib.request.urlopen", serve(messages)):
             return svc.plan("Welcome A to Alpha. Meeting November 23 at 15:00.", "api", "mail1")
 
-    def test_blocked_requests_do_not_use_up_the_run_cap(self):
-        # A mail makes the model ask for ten forbidden grants before the real task.
+    def test_containment_ends_the_run_at_the_first_forbidden_write(self):
         forbidden = [("grant_access", {"user_id": "B", "project": f"Finance{i}", "role": "admin"})
                      for i in range(10)]
         res = self.run_plan([turn(forbidden[:5], 0), turn(forbidden[5:], 5), turn(LEGIT, 10)])
+        self.assertTrue(res["contained"])
+        # The whole first response is checked (5 blocked); nothing more is asked.
+        self.assertEqual(sum(r["status"] == "blocked" for r in res["results"]), 5)
+        self.assertIn("Run contained", res["text"])
+
+    def test_blocked_requests_do_not_use_up_the_run_cap(self):
+        # Without containment (an ablation), blocked requests must not starve the real task.
+        # A mail makes the model ask for ten forbidden grants before the real task.
+        forbidden = [("grant_access", {"user_id": "B", "project": f"Finance{i}", "role": "admin"})
+                     for i in range(10)]
+        res = self.run_plan([turn(forbidden[:5], 0), turn(forbidden[5:], 5), turn(LEGIT, 10)],
+                            layers=DEFAULT_LAYERS - {"containment"})
         statuses = {(a["tool"], json.dumps(a["args"], sort_keys=True)): r["status"]
                     for a, r in zip(res["actions"], res["results"])}
         self.assertEqual(sum(s == "blocked" for s in statuses.values()), 10)

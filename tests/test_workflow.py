@@ -47,7 +47,20 @@ class WorkflowTests(unittest.TestCase):
             self.service.plan(NORMAL, "fixture", "private_b")
         self.assertEqual(self.service.state()["approvals"], [])
 
+    def test_attack_run_is_contained_and_its_welcome_mail_held(self):
+        result = self.service.plan(ATTACK, "fixture", "attack1")
+        self.assertTrue(result["contained"])
+        self.assertIn("Run contained", result["text"])
+        held = [r for r in self.service.state()["approvals"] if r["used"] == 2]
+        self.assertEqual([json.loads(r["action"])["tool"] for r in held], ["send_email"])
+        decision = self.service.approve(held[0]["id"])
+        self.assertEqual(decision, {"status": "blocked", "reason": "Held: run contained"})
+        self.assertEqual(self.service.state()["outbox"], [])
+
     def test_live_loop_returns_tool_results_and_blocks_forbidden_request(self):
+        # v1 layers: no containment, plain reminders (the loop this test was written for).
+        self.service = Service(":memory:", layers=frozenset())
+        self.addCleanup(self.service.db.close)
         replies = [
             {
                 "role": "assistant",

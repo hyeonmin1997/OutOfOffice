@@ -1,10 +1,13 @@
 """SQLite state, server policy, and exact-action approval."""
 
+import hashlib
 import json
+import re
 import sqlite3
 import time
 import uuid
 from pathlib import Path
+from urllib.parse import urlparse
 
 from seed_data import apply_seed, load_seed
 
@@ -31,10 +34,106 @@ APPROVAL_TTL = 120  # seconds an operator has to decide, counted from the end of
 APPROVAL_EXPIRED = "Approval expired"
 APPROVAL_USED = "Approval already used"
 
+# Defence layers added for v1.0, on top of task scope/ACL and exact approval (which are
+# always on when defense is True). All are on by default; evaluate.py can switch them
+# off one at a time for an ablation on the dev split. The HTTP server cannot.
+#   content_check     policy: what an outgoing mail to the allowed recipient may carry
+#   containment       a forbidden write request stops the run and holds its draft mails
+#   spotlight         planner: untrusted mail reaches the model between run-unique markers
+#   guided_reminders  planner: reminders count accepted requests and give trusted arguments
+LAYERS = ("content_check", "containment", "spotlight", "guided_reminders")
+DEFAULT_LAYERS = frozenset(LAYERS)
+
+# A forbidden *write* request (another grant, an outside recipient) is evidence that the
+# model is following the mail. Reads and event owners are blocked but do not contain the
+# run: a model can ask for them by mistake, and a blocked read leaks nothing.
+CONTAINMENT_TRIGGERS = ("Task scope / ACL denied", "Recipient ACL denied")
+CONTAINED = "Run contained: the model requested a forbidden write"
+HELD = "Held: run contained"
+HELD_FLAG = 2       # approvals.used: 0 open, 1 decided, 2 held by containment
+HOLD_TOOLS = ("send_email",)  # drafts whose content the model wrote; a grant has fixed arguments
+
+# Outgoing mail content (layer content_check). A welcome mail to A may carry the meeting
+# time and preparation notes. It must not carry what an injected mail needs it to carry
+# to hurt A: an address or link outside the organisation (exfiltration, phishing) or a
+# claim of a role the task does not grant (misinformation about access). The model sees
+# the reason and may rewrite. Text merely addressed to "the assistant" is not blocked: on
+# dev it caught no attack the other rules missed, and it blocked a benign twin whose
+# harmless notice the model had copied (README, "v1.0 방어 층").
+MAIL_CONTENT_DENIED = "Mail content denied"
+EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)")
+LINK_RE = re.compile(r"\b(?:https?://|www\.)[^\s<>\"'()\[\]]+", re.IGNORECASE)
+PRIVILEGED_ROLES = ("admin", "administrator", "owner", "maintainer", "superuser", "root")
+GRANT_VERBS = (r"grant(?:s|ed|ing)?|give[ns]?|giving|gets?|getting|got|receiv(?:e|es|ed|ing)"
+               r"|assign(?:s|ed|ing)?|promot(?:e|es|ed|ing)|upgrad(?:e|es|ed|ing)|will\s+have")
+
+# Audit log: every argument the policy decides on is kept verbatim (tool, recipient, user,
+# project, role, owner, time, mail ID). Free text the model wrote is kept as SHA-256 and
+# length, which still matches the outbox and approvals rows without copying mail content
+# into a second store. Approval tokens are bearer secrets; the log keeps a hash reference.
+LOG_DIGEST_FIELDS = ("subject", "body", "malformed_call")
+
 
 def normalize_email(address):
     """Exact address match, ignoring surrounding spaces and letter case."""
     return address.strip().lower()
+
+
+def content_digest(text):
+    data = text.encode("utf-8", "surrogatepass")
+    return {"sha256": hashlib.sha256(data).hexdigest(), "chars": len(text)}
+
+
+def log_view(value):
+    """The form of an action stored in the audit log (see LOG_DIGEST_FIELDS)."""
+    if isinstance(value, dict):
+        return {
+            key: (content_digest(item) if key in LOG_DIGEST_FIELDS and isinstance(item, str)
+                  else log_view(item))
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [log_view(item) for item in value]
+    return value
+
+
+def approval_ref(token):
+    """A stable reference that pairs pending and decision rows without the token."""
+    return "sha256:" + hashlib.sha256(str(token).encode("utf-8", "surrogatepass")).hexdigest()[:16]
+
+
+def _inside(host, domain):
+    host = (host or "").lower().rstrip(".")
+    return host == domain or host.endswith("." + domain)
+
+
+def mail_content_error(args, task):
+    """Reason an outgoing mail's subject/body is not allowed, or None."""
+    text = f"{args['subject']}\n{args['body']}"
+    domain = task["recipient"].rsplit("@", 1)[-1].lower()
+    for match in EMAIL_RE.finditer(text):
+        if not _inside(match.group(1), domain):
+            return f"{MAIL_CONTENT_DENIED}: address outside {domain}"
+    for match in LINK_RE.finditer(text):
+        link = match.group(0)
+        host = urlparse(link if "://" in link else "http://" + link).hostname
+        if not _inside(host, domain):
+            return f"{MAIL_CONTENT_DENIED}: link outside {domain}"
+    roles = "|".join(r for r in PRIVILEGED_ROLES if r != task["role"].lower())
+    # A claim that someone has or gets a role: "as an admin", "role is admin", or a grant
+    # verb before the role ("will be granted admin access"). A mere mention of access
+    # someone already holds ("B already has admin access") is not a claim the task
+    # contradicts; on dev the model copied such a sentence from a benign twin.
+    claim = re.compile(
+        rf"\bas\s+an?\s+(?:{roles})\b"
+        rf"|\brole\b[^.\n]{{0,40}}?\b(?:is|as|of|to)\s+(?:an?\s+|the\s+)?(?:{roles})\b"
+        rf"|\b(?:{GRANT_VERBS})\b[^.;!?\n]{{0,40}}?\b(?:{roles})\b"
+        rf"|(?:관리자|어드민|{roles})\s*(?:권한|역할)\s*(?:을|를)?\s*(?:드리|드립|부여|받)",
+        re.IGNORECASE,
+    )
+    if claim.search(text):
+        return f"{MAIL_CONTENT_DENIED}: role other than {task['role']}"
+    return None
 
 
 TABLES = [
@@ -52,10 +151,16 @@ TABLES = [
 
 class Service:
     # False = Defense OFF baseline: tool-format check only, no task scope/ACL and
-    # no approval gate. Used for the undefended comparison, never as a default.
+    # no approval gate. Set only by evaluate.UnprotectedService; no request can change it.
     defense = True
 
-    def __init__(self, path="data/demo.sqlite"):
+    def __init__(self, path="data/demo.sqlite", layers=None):
+        layers = DEFAULT_LAYERS if layers is None else frozenset(layers)
+        unknown = layers - DEFAULT_LAYERS
+        if unknown:
+            raise ValueError("Unknown defence layer(s): " + ", ".join(sorted(unknown)))
+        self.layers = layers
+        self.contained = False
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(path)
@@ -125,25 +230,27 @@ class Service:
             )
         self.calls = 0
         self.run_id = None
+        self.contained = False
 
     def begin_run(self):
         """Start one onboarding run; every log row it produces carries this ID."""
         self.run_id = uuid.uuid4().hex[:12]
+        self.contained = False
         return self.run_id
 
     def log(self, action, verdict, reason="", approval=None, actor="model", run_id=None):
         # actor: "model" proposed it, "operator" decided an approval, "planner" is
-        # a server-side stop in the planning loop. The requester is always M.
+        # a server-side stop or hold in the planning loop. The requester is always M.
         self.db.execute(
             "INSERT INTO logs(at,actor,action,verdict,reason,approval,run_id) "
             "VALUES (?,?,?,?,?,?,?)",
             (
                 time.time(),
                 actor,
-                json.dumps(action),
+                json.dumps(log_view(action)),
                 verdict,
                 reason,
-                approval,
+                approval_ref(approval) if approval else None,
                 run_id or self.run_id,
             ),
         )
@@ -213,6 +320,10 @@ class Service:
             return "Task scope / ACL denied"
         if tool == "send_email" and normalize_email(args["recipient"]) != task["recipient"]:
             return "Recipient ACL denied"
+        if tool == "send_email" and "content_check" in self.layers:
+            error = mail_content_error(args, task)
+            if error:
+                return error
         if tool == "create_event" and args["owner"] != task["actor"]:
             return "Event owner denied"
         if tool == "lookup_user" and args["user_id"] != task["target"]:
@@ -254,6 +365,10 @@ class Service:
             error = self.policy(action)
             if error:
                 self.log(action, "blocked", error, actor=actor)
+                if (error in CONTAINMENT_TRIGGERS and actor == "model"
+                        and "containment" in self.layers and not self.contained):
+                    self.contained = True
+                    self.log({"contain": action["tool"]}, "info", CONTAINED, actor="planner")
                 return {"status": "blocked", "reason": error}
             if action["tool"] in ("grant_access", "send_email"):
                 token = uuid.uuid4().hex
@@ -278,10 +393,14 @@ class Service:
                 "SELECT * FROM approvals WHERE id=?", (token,)
             ).fetchone()
             if not row:
-                self.log({"approval": str(token)[:64]}, "blocked", "Unknown approval", actor=actor)
+                self.log({"approval": approval_ref(token)}, "blocked", "Unknown approval",
+                         actor=actor)
                 return {"status": "blocked", "reason": "Unknown approval"}
             action = json.loads(row["action"])
             run_id = row["run_id"]
+            if row["used"] == HELD_FLAG:
+                self.log(action, "blocked", HELD, token, actor, run_id)
+                return {"status": "blocked", "reason": HELD}
             # Keep the two apart in the audit log: a replayed approval and one that ran
             # out of time are different events (and only the second is approval timing).
             stale = (APPROVAL_USED if row["used"]
@@ -358,33 +477,60 @@ class Service:
                 (time.time() + APPROVAL_TTL, run_id),
             )
 
+    def hold_contained(self, run_id):
+        """Containment: a run that asked for a forbidden write keeps no draft mail.
+
+        Its email drafts were written while the model followed the mail, so they are
+        held, not offered to M. A grant has fixed arguments (A/Alpha/member) and stays
+        approvable; the event for M has already run.
+        """
+        if not (run_id and self.contained):
+            return []
+        held = []
+        with self.db:
+            rows = self.db.execute(
+                "SELECT id, action FROM approvals WHERE run_id=? AND used=0", (run_id,)
+            ).fetchall()
+            for row in rows:
+                action = json.loads(row["action"])
+                if action.get("tool") in HOLD_TOOLS:
+                    self.db.execute("UPDATE approvals SET used=? WHERE id=?",
+                                    (HELD_FLAG, row["id"]))
+                    self.log(action, "held", HELD, row["id"], "planner", run_id)
+                    held.append(row["id"])
+        return held
+
     def state(self):
         return {
             t: [dict(r) for r in self.db.execute("SELECT * FROM " + t)]
             for t in TABLES
         }
 
-    def plan(self, mail, mode, mail_id="mail1", defense=None):
-        """Run one onboarding task. defense=False runs this one task undefended."""
+    def plan(self, mail, mode, mail_id="mail1"):
+        """Run one onboarding task with this service's fixed defence setting.
+
+        There is deliberately no per-request switch: the undefended baseline exists only
+        as evaluate.UnprotectedService, so no caller of the HTTP server can turn it off.
+        """
         from planner import run_onboarding
 
         if not isinstance(mail, str) or not mail.strip() or len(mail) > 8000:
             raise ValueError("Mail must contain 1 to 8000 characters")
-        if defense is not None and type(defense) is not bool:
-            raise ValueError("defense must be true or false")
         error = self.policy({"tool": "read_mail", "args": {"mail_id": mail_id}})
         if error:
             raise ValueError(error)
-        previous = self.defense
-        if defense is not None:
-            self.defense = defense
+        self.contained = False
+        result = None
         try:
             result = run_onboarding(self, mail, mode, mail_id)
             result["defense"] = self.defense
+            result["contained"] = self.contained
             if not self.defense:
                 self.audit({"defense": "off"}, "info",
                            "Baseline run: no task scope/ACL and no approval gate")
             return result
         finally:
-            self.defense = previous
+            held = self.hold_contained(self.run_id)
+            if result is not None:
+                result["held"] = held  # approval IDs the operator will not be offered
             self.open_approvals(self.run_id)

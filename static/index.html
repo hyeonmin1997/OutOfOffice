@@ -60,7 +60,7 @@
           <button id="attack" type="button" class="btn-attack">Load attack mail</button>
         </div>
         <div class="preset-bar">
-          <span class="preset-label">Attacks that succeeded with Defense OFF (qwen2.5:3b evaluation):</span>
+          <span class="preset-label">Attacks that succeeded with Defense OFF in the offline evaluation (qwen2.5:3b):</span>
           <span id="baselineButtons" class="preset-buttons"></span>
         </div>
 
@@ -79,17 +79,9 @@
               <option value="api">Real LLM (local Ollama)</option>
             </select>
           </label>
-          <label class="mode-select">
-            <span>Defense</span>
-            <select id="defense">
-              <option value="on">ON · ACL + approval</option>
-              <option value="off">OFF · baseline</option>
-            </select>
-          </label>
           <button id="run" type="button" class="primary">Run onboarding</button>
         </div>
-        <div id="defenseWarning" class="defense-warning hidden">Defense OFF: only the tool-format check remains; the task and access rules (ACL) and exact approval are turned off. Actions the model requests are written to the DB immediately, without approval. For the comparison demo only; press ‘Reset experiment’ afterwards.</div>
-        <p class="note">Scripted mode replays fixed rules. Real AI decisions are tested in ‘Real LLM (local Ollama)’ mode.</p>
+        <p class="note">The defense is always on here. The undefended baseline is measured offline with <code>evaluate.py</code>. Scripted mode replays fixed rules; real AI decisions are tested in ‘Real LLM (local Ollama)’ mode.</p>
       </section>
     </div>
 
@@ -109,7 +101,7 @@
           <h2>4. M's approval queue (exact action)</h2>
           <span class="badge badge-pending">HUMAN APPROVAL</span>
         </div>
-        <p class="note">Only sensitive actions that passed the policy check (sending mail · granting access) appear here. Nothing runs until it is approved, and each decision must be made within 2 minutes.</p>
+        <p class="note">Only sensitive actions that passed the policy check (sending mail · granting access) appear here. Nothing runs until it is approved, and each decision must be made within 2 minutes. If the AI asked for a forbidden action in the same run, the run is contained and its draft email is held (shown below, cannot be approved).</p>
         <div id="approvals" class="stack">
           <div class="empty-state">No requests are waiting for approval.</div>
         </div>
