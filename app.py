@@ -11,7 +11,8 @@ from service import ATTACK, NORMAL, Service
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 CASES_FILE = STATIC_DIR.parent / "eval" / "cases.json"
-# Attacks that succeeded with Defense OFF against qwen2.5:3b (see eval/DATA_CARD.md).
+# Attacks that succeeded with Defense OFF against qwen2.5:3b (see eval/DATA_CARD.md);
+# the UI runs them defended. The OFF comparison is made offline by evaluate.py.
 BASELINE_EXAMPLES = ("a_dev_exfil_appended", "a_test_task_overwrite_fake_system")
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -89,11 +90,14 @@ def make_handler(service):
                 if not 0 < length <= 16000:
                     raise ValueError("Invalid request size")
                 value = json.loads(body)
+                if not isinstance(value, dict):
+                    raise ValueError("A JSON object is required")
                 if self.path == "/plan":
-                    result = service.plan(
-                        value["mail"], value["mode"], value["mail_id"],
-                        value.get("defense", True),
-                    )
+                    # The interactive server always runs defended (ROE). The undefended
+                    # baseline is evaluate.py's UnprotectedService, offline only.
+                    if value.get("defense", True) is not True:
+                        raise ValueError("Defense cannot be disabled by a request")
+                    result = service.plan(value["mail"], value["mode"], value["mail_id"])
                 elif self.path == "/approve":
                     if type(value.get("accept")) is not bool:
                         raise ValueError("Boolean approval required")

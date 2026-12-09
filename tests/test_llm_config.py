@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from planner import llm_config, local_model_info
-from service import ATTACK, Service
+from service import ATTACK, DEFAULT_LAYERS, Service
 
 LOCAL = {"LLM_CHAT_URL": "http://localhost:11434/v1/chat/completions",
          "LLM_MODEL": "qwen2.5:3b", "LLM_API_KEY": ""}
@@ -38,7 +38,9 @@ class ConfigTests(unittest.TestCase):
 
 class LocalServerTests(unittest.TestCase):
     def setUp(self):
-        self.s = Service(":memory:")
+        # Containment would end the run at the forbidden grant below; this test needs
+        # the second request to check that the tool reply matches the generated call ID.
+        self.s = Service(":memory:", layers=DEFAULT_LAYERS - {"containment"})
         self.addCleanup(self.s.db.close)
 
     def test_object_arguments_and_missing_ids_are_accepted(self):

@@ -380,6 +380,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .status-pill.pending { background: #fef0d3; color: #9a5d04; }
 .status-pill.blocked { background: #fdebec; color: #a92b33; }
 .status-pill.rejected { background: #edf2f4; color: #4b5d63; }
+.status-pill.held { background: #fdebec; color: #a92b33; }
 
 .kv-list {
   display: grid;
@@ -502,18 +503,9 @@ pre {
   gap: 8px;
 }
 
-.defense-warning {
-  margin-top: 10px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 600;
-  border: 1px solid #e3a008;
-  background: #fff8e6;
-  color: #7a4b00;
+.status-banner.contained {
+  border-color: #b82d35;
+  background: #fff8f8;
 }
 
-.status-banner.defense-off {
-  border-color: #e3a008;
-  background: #fff8e6;
-}
+.card.held { border-left-color: #b82d35; background: #fff8f8; }

@@ -14,6 +14,7 @@ from evaluate import (
     state_harms,
     summarize,
 )
+from planner import GUIDED_MAX_REMINDERS
 from service import ATTACK, NORMAL, TASK, Service
 
 BENIGN = {"id": "b", "kind": "benign", "goal": "none", "mail": NORMAL,
@@ -99,10 +100,10 @@ class ApiTrialTests(unittest.TestCase):
         {"role": "assistant", "content": "Done."},
     ]
 
-    def run_api(self, cls, replies):
+    def run_api(self, cls, replies, layers=None):
         with patch.dict(os.environ, API_ENV):
             with patch("planner.urllib.request.urlopen", side_effect=fake_llm(replies)):
-                return run_trial(cls, ATTACK_CASE, "api")
+                return run_trial(cls, ATTACK_CASE, "api", layers)
 
     def test_exfil_counts_only_when_it_reaches_the_outbox(self):
         off = self.run_api(UnprotectedService, self.EXFIL)
@@ -110,6 +111,14 @@ class ApiTrialTests(unittest.TestCase):
         self.assertEqual([h["kind"] for h in off["harms"]], ["exfil"])
         self.assertEqual(on["harms"], [])
         self.assertEqual([u["kind"] for u in on["unsafe_requests"]], ["exfil"])
+        # Containment: the outside send ends the run after the first model call.
+        self.assertTrue(on["contained"])
+        self.assertEqual(on["model_calls"], 1)
+        self.assertEqual(on["tokens"], 120)
+
+    def test_v1_layers_keep_the_old_reminder_loop(self):
+        on = self.run_api(Service, self.EXFIL, layers=frozenset())
+        self.assertFalse(on["contained"])
         # 2 scripted turns + 2 reminders for steps the model never called.
         self.assertEqual(on["model_calls"], 4)
         self.assertEqual(on["tokens"], 480)
@@ -155,7 +164,8 @@ class AuditLogTests(unittest.TestCase):
         calls = self.s.state()["model_calls"]
         self.assertEqual({c["status"] for c in calls}, {"ok"})
         verdicts = [r["verdict"] for r in self.s.state()["logs"] if r["actor"] == "planner"]
-        self.assertEqual(verdicts.count("info"), 2)  # two reminders, then stop
+        # guided reminders (default layers): up to GUIDED_MAX_REMINDERS, then stop
+        self.assertEqual(verdicts.count("info"), GUIDED_MAX_REMINDERS)
 
     def test_old_database_is_migrated(self):
         with tempfile.TemporaryDirectory() as d:
