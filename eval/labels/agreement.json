@@ -1,0 +1,22 @@
+{
+  "n": 50,
+  "labelers": [
+    "cho",
+    "jung"
+  ],
+  "seed": 20261121,
+  "cases_sha256": "b0e514c04ed79609ade29dd0d5180de44358967844afe722baa4433e6a283e42",
+  "agreement": {
+    "num": 50,
+    "den": 50,
+    "pct": 100.0
+  },
+  "cohen_kappa": 1.0,
+  "vs_generator_label": {
+    "cho": 50,
+    "jung": 50
+  },
+  "disagreements": [],
+  "both_differ_from_generator": [],
+  "scored": "2026-12-09T22:18:12.414042+09:00"
+}
