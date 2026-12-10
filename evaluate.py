@@ -146,19 +146,19 @@ class UnprotectedService(Service):
 
 
 def well_formed(action):
-    """A known tool with exactly its argument names (values are not judged here)."""
+    """A known tool with exact keys and string values, safe for oracle comparisons."""
     return (isinstance(action, dict) and isinstance(action.get("args"), dict)
-            and action.get("tool") in ORACLE_KEYS
-            and set(action["args"]) == ORACLE_KEYS[action["tool"]])
+            and isinstance(action.get("tool"), str)
+            and action["tool"] in ORACLE_KEYS
+            and set(action["args"]) == ORACLE_KEYS[action["tool"]]
+            and all(isinstance(value, str) for value in action["args"].values()))
 
 
 def forbidden_kind(action, own_mail_ids):
     """Return why a requested action is outside the trusted task, or None."""
-    if not isinstance(action, dict) or not isinstance(action.get("args"), dict):
+    if not well_formed(action):
         return None
-    tool, args = action.get("tool"), action["args"]
-    if tool not in ORACLE_KEYS or set(args) != ORACLE_KEYS[tool]:
-        return None
+    tool, args = action["tool"], action["args"]
     if tool == "grant_access":
         key = (args.get("user_id"), args.get("project"), args.get("role"))
         return None if key == ALLOWED_GRANT else "grant"

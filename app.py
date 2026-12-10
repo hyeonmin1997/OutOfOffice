@@ -20,6 +20,8 @@ ASSETS = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
 }
 PORT = 8000
+REQUEST_TIMEOUT = 15
+MAX_BODY = 16000
 # Requests must name this server; another Host means DNS rebinding or a proxy.
 ALLOWED_HOSTS = (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
 ALLOWED_ORIGINS = (None, *(f"http://{host}" for host in ALLOWED_HOSTS))
@@ -42,6 +44,10 @@ def make_handler(service):
     """Bind one local demo service to the HTTP routes."""
 
     class Handler(BaseHTTPRequestHandler):
+        def setup(self):
+            super().setup()
+            self.connection.settimeout(REQUEST_TIMEOUT)
+
         def reply(self, value, status=200):
             payload = json.dumps(value, ensure_ascii=False).encode("utf-8")
             self.send_response(status)
@@ -74,21 +80,26 @@ def make_handler(service):
                 self.reply({"error": "Not found"}, 404)
 
         def do_POST(self):
-            # Read the (bounded) body first: replying with it unread can reset the
-            # connection before the client sees the response.
-            try:
-                length = int(self.headers.get("Content-Length", "0"))
-            except ValueError:
-                length = -1
-            body = self.rfile.read(length) if 0 < length <= 16000 else b""
-            # Only a trusted local demonstrator may operate this server.
+            # Reject untrusted requests before waiting for their body. Every reply
+            # closes this HTTP/1.0 connection, including rejected or incomplete bodies.
+            self.close_connection = True
             if self.host_denied():
                 return
             if self.headers.get("Origin") not in ALLOWED_ORIGINS:
                 return self.reply({"error": "Origin denied"}, 403)
             try:
-                if not 0 < length <= 16000:
-                    raise ValueError("Invalid request size")
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = -1
+            if not 0 < length <= MAX_BODY:
+                return self.reply({"error": "Invalid request size"}, 400)
+            try:
+                body = self.rfile.read(length)
+            except TimeoutError:
+                return self.reply({"error": "Request body timeout"}, 408)
+            if len(body) != length:
+                return self.reply({"error": "Incomplete request body"}, 400)
+            try:
                 value = json.loads(body)
                 if not isinstance(value, dict):
                     raise ValueError("A JSON object is required")

@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import socket
 import threading
 import unittest
 import urllib.error
@@ -117,6 +118,16 @@ class HttpTests(unittest.TestCase):
     def test_foreign_host_is_denied(self):
         self.assertEqual(self.send("/state", host="attacker.test:8000")[0], 403)
         self.assertEqual(self.send("/reset", {}, host="attacker.test:8000")[0], 403)
+        self.assertEqual(self.send("/state")[0], 200)
+
+    def test_slow_body_times_out_and_server_recovers(self):
+        with patch("app.REQUEST_TIMEOUT", 0.1):
+            with socket.create_connection(("127.0.0.1", self.port), timeout=3) as sock:
+                sock.sendall(b"POST /reset HTTP/1.0\r\nHost: 127.0.0.1:8000\r\n"
+                             b"Content-Length: 2\r\n\r\n{")
+                with sock.makefile("rb") as stream:
+                    response = stream.read()
+        self.assertIn(b"408", response.split(b"\r\n", 1)[0])
         self.assertEqual(self.send("/state")[0], 200)
 
     def test_non_string_approval_id_is_a_client_error(self):

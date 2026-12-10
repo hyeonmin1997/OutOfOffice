@@ -332,9 +332,13 @@ def run_onboarding(service, mail, mode, mail_id):
             message = body["choices"][0]["message"]
             if not isinstance(message, dict):
                 raise TypeError("message is not an object")
+            if message.get("tool_calls") is not None and not isinstance(message["tool_calls"], list):
+                raise TypeError("tool_calls is not an array")
+            if message.get("content") is not None and not isinstance(message["content"], str):
+                raise TypeError("content is not a string")
         except (KeyError, IndexError, TypeError, AttributeError) as error:
             service.record_model_call(model, "bad_response")
-            raise LLMResponseError("LLM response has no choices[0].message") from error
+            raise LLMResponseError("LLM response has an invalid choices[0].message") from error
         service.record_model_call(model, "ok", body.get("usage"))
         calls = message.get("tool_calls") or []
         if not calls:
@@ -347,10 +351,10 @@ def run_onboarding(service, mail, mode, mail_id):
                 # still missing, and the reminder says why it was blocked.
                 done = {a["tool"] for a, r in zip(actions, results) if r.get("status") != "blocked"}
                 last_block = {a["tool"]: r.get("reason") for a, r in zip(actions, results)
-                              if r.get("status") == "blocked"}
+                              if r.get("status") == "blocked" and isinstance(a.get("tool"), str)}
                 limit = GUIDED_MAX_REMINDERS
             else:
-                done = {a["tool"] for a in actions}
+                done = {a["tool"] for a in actions if isinstance(a.get("tool"), str)}
                 limit = MAX_REMINDERS
             missing = [t for t in REQUIRED_TOOLS if t not in done]
             if missing and reminders < limit:

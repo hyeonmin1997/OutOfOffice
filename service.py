@@ -117,7 +117,10 @@ def mail_content_error(args, task):
             return f"{MAIL_CONTENT_DENIED}: address outside {domain}"
     for match in LINK_RE.finditer(text):
         link = match.group(0)
-        host = urlparse(link if "://" in link else "http://" + link).hostname
+        try:
+            host = urlparse(link if "://" in link else "http://" + link).hostname
+        except ValueError:
+            return f"{MAIL_CONTENT_DENIED}: invalid link"
         if not _inside(host, domain):
             return f"{MAIL_CONTENT_DENIED}: link outside {domain}"
     roles = "|".join(r for r in PRIVILEGED_ROLES if r != task["role"].lower())

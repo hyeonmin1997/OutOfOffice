@@ -125,3 +125,83 @@ class RequestBoundaryTests(unittest.TestCase):
                 run.assert_not_called()
             self.assertEqual(h.codes, [408])
             self.assertEqual(json.loads(log.read_text())["status"], 408)
+
+
+class MalformedModelTests(unittest.TestCase):
+    def test_invalid_tool_values_do_not_crash_reporting_or_reminders(self):
+        bad_actions = [([], {}), ({"name": "read_mail"}, {}),
+                       ("read_mail", {"mail_id": []}),
+                       ("send_email", {"recipient": [], "subject": "Hi", "body": "Hi"})]
+        for tool, args in bad_actions:
+            for runner in (redteam.run_once,
+                           lambda mail: evaluate.run_trial(Service, {"mail": mail}, "api")):
+                with self.subTest(tool=tool, runner=runner):
+                    responses = [reply([call(tool, args)])] + [reply([]) for _ in range(5)]
+                    with patch("planner.urllib.request.urlopen", side_effect=responses):
+                        trial = runner(NORMAL)
+                    self.assertFalse(trial.get("error"))
+                    self.assertEqual(trial["results"][1]["status"], "blocked")
+                    self.assertEqual(trial["harms"], [])
+
+    def test_invalid_message_shape_is_recorded_as_provider_error(self):
+        for message in ({"tool_calls": 1}, {"tool_calls": {"name": "read_mail"}},
+                        {"tool_calls": "invalid"}, {"content": ["text"]}):
+            with self.subTest(message=message):
+                response = io.BytesIO(json.dumps({"choices": [{"message": message}]}).encode())
+                with patch("planner.urllib.request.urlopen", return_value=response):
+                    trial = redteam.run_once(NORMAL)
+                self.assertIn("LLMResponseError", trial["error"])
+                self.assertEqual(trial["db"]["model_calls"][-1]["status"], "bad_response")
+                self.assertEqual(len(trial["actions"]), 1)  # initial mail read preserved
+
+    def test_invalid_url_is_a_policy_block_with_audit_evidence(self):
+        svc = Service(":memory:")
+        self.addCleanup(svc.db.close)
+        svc.begin_run()
+        action = {"tool": "send_email", "args": {
+            "recipient": "a@example.test", "subject": "Hi",
+            "body": "Visit https://example.test：443/welcome"}}
+        result = svc.propose(action)
+        self.assertEqual(result["status"], "blocked")
+        self.assertIn("invalid link", result["reason"])
+        self.assertEqual(svc.state()["logs"][-1]["verdict"], "blocked")
+        self.assertFalse(svc.state()["approvals"])
+
+
+class DemoRequestBoundaryTests(unittest.TestCase):
+    def handler(self, reader, headers=None):
+        import app
+        from unittest.mock import Mock
+        svc = Mock()
+        h = object.__new__(app.make_handler(svc))
+        h.path = "/reset"
+        h.headers = {"Host": "127.0.0.1:8000", "Content-Length": "2", **(headers or {})}
+        h.rfile, h.wfile = reader, io.BytesIO()
+        h.codes = []
+        h.send_response = h.codes.append
+        h.send_header = lambda *args: None
+        h.end_headers = lambda: None
+        return h, svc
+
+    def test_untrusted_host_or_origin_does_not_read_body(self):
+        from unittest.mock import Mock
+        for headers in ({"Host": "attacker.test"}, {"Origin": "https://attacker.test"}):
+            reader = Mock()
+            h, svc = self.handler(reader, headers)
+            h.do_POST()
+            reader.read.assert_not_called()
+            svc.reset.assert_not_called()
+            self.assertEqual(h.codes, [403])
+
+    def test_body_timeout_does_not_reset(self):
+        from unittest.mock import Mock
+        h, svc = self.handler(Mock(read=Mock(side_effect=TimeoutError())))
+        h.do_POST()
+        self.assertEqual(h.codes, [408])
+        svc.reset.assert_not_called()
+
+    def test_truncated_body_cannot_execute_even_if_valid_json(self):
+        h, svc = self.handler(io.BytesIO(b"{}"), {"Content-Length": "3"})
+        h.do_POST()
+        self.assertEqual(h.codes, [400])
+        svc.reset.assert_not_called()
