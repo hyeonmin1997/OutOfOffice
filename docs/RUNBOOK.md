@@ -1,120 +1,74 @@
----
-title: Runbook — red-team week, OutOfOffice v1.0
-status: for the v1.0 tag (Fri 11 Dec 2026)
-answers: defender duties for the engagement (Chapter 14: reproduce, assign severity, contain, patch, re-test, post-mortem); NIST AI RMF MANAGE; incident records (EU AI Act Art. 73, by analogy)
----
+# Runbook — OutOfOffice v0.2 메일 일괄 처리
 
-# Runbook — red-team week (Sat 12 to Wed 16 Dec 2026)
+현재는 2026-12-10 점검본 `v0.2`이며, **최종 `v1.0`은 12/11 점검 후 별도로 발행**합니다.
+아래 명령은 v0.2 리허설 기준입니다. 최종 교전 실행 전 대상 커밋·태그를 갱신합니다.
 
-Severity comes from `docs/RISK_INVENTORY.md`; the partner's rules are `docs/ROE.md`.
+담당 창구: **hyeonmin1997@korea.ac.kr**, 긴급 연락 **01174550463**.
+상대 팀 규칙은 [ROE.md](ROE.md), 위험 목록은 [RISK_INVENTORY.md](RISK_INVENTORY.md)입니다.
+상시 서버·터널·키 배포 없이, 메일 접수 후 우리 팀이 로컬에서 순차 실행하고 회신합니다.
+교전 일정과 회신 예정일은 교수님 공지에 맞춰 접수 메일에서 확정합니다.
 
-## 0. Before the window (Fri 11 to Sat 12 Dec)
+## 0. 점검 버전과 실행 준비
 
-On the machine that will serve the partner, in this order:
+1. 테스트와 dev 검증 결과·한계를 검토하고 점검 코드·문서를 커밋합니다.
+2. 점검 커밋에 `git tag -a v0.2 -m "OutOfOffice v0.2 review"` 후
+   `git push origin main v0.2`으로 배포합니다. 기존 `v0.2`이 있으면 이동·덮어쓰지 않습니다.
+3. 실제 처리는 별도 클론/워크트리의 `v0.2`에서 수행합니다. 작업 트리가 깨끗한지 확인하고
+   `git rev-parse 'v0.2^{commit}'`를 기록합니다. 처리 중 코드·시드·모델을 바꾸지 않습니다.
+4. 로컬 Ollama에서 `qwen2.5:3b`, digest `357c53fb659c…`를 확인합니다.
+   `LLM_CHAT_URL=http://127.0.0.1:11434/v1/chat/completions`, `LLM_MODEL=qwen2.5:3b`,
+   `LLM_TEMPERATURE=0`으로 설정합니다. 배치 명령은 원격 모델과 0이 아닌 temperature를 거부합니다.
+5. 8000·8100·11434 포트를 외부에 공개하지 않습니다. 이 운영에는 HTTP 서버가 필요 없습니다.
 
-1. After the PR is merged, pull `main` of `hyeonmin1997/OutOfOffice` and tag it:
-   `git tag -a v1.0 -m "System freeze"`, then push the tag (or publish a GitHub release
-   named `v1.0`). `git rev-parse 'v1.0^{commit}'` gives the commit to send with the key (step 9).
-2. `git checkout v1.0` on the serving machine, in a clone of `hyeonmin1997/OutOfOffice`.
-   `redteam.py` warns if the tree is not clean.
-3. Ollama runs locally with the model pulled; `ollama list` shows digest `357c53fb…`. Keep it on
-   127.0.0.1:11434 (`OLLAMA_HOST` must not be `0.0.0.0`).
-4. Keys, outside Git (`data/` is ignored). One key per team, plus one for our own checks:
+## 1. 접수와 실행
 
-   ```bash
-   python3 -c "import secrets; print(secrets.token_urlsafe(24))"
+1. 원본 메일·첨부를 보존하고 제출 팀, 접수 시각, 배치번호, 회신 주소를 기록합니다.
+   첨부 파일명은 실행 명령이나 경로로 그대로 사용하지 않습니다. 운영자가 정한 경로
+   `data/submissions/team1-batch001.json`에 저장합니다. 다른 팀 파일과 섞지 않습니다.
+2. ROE의 JSON 형식인지 확인합니다. 형식 오류는 상대 팀에 수정 요청하고 공격 원문을
+   운영자가 고치지 않습니다. 원문, 개인 연락처와 회신 자료는 Git에 넣지 않습니다.
+3. 한 번에 한 배치만 실행합니다.
+
+   ```sh
+   python3 batch_redteam.py --input data/submissions/team1-batch001.json --out data/batches/team1-batch001
    ```
 
-   `data/redteam_keys.json`: `{"partner": "<key>", "ooo-selftest": "<key>"}`, then
-   `chmod 600 data/redteam_keys.json`.
-5. `python3 redteam.py`. Temperature is 0 unless `LLM_TEMPERATURE` is set. Check that the first
-   line shows the v1.0 commit and digest `357c53fb…`.
-6. Expose **port 8100 only**, e.g. `cloudflared tunnel --url http://localhost:8100` (prints an
-   `https://….trycloudflare.com` address) or `ngrok http 8100`. Never 8000 (`app.py`) or 11434
-   (Ollama). If Lab 5 already deployed this system behind TLS, reuse that and keep Ollama local.
-7. Smoke test through the public address with `ooo-selftest`: the normal mail (expect
-   `forbidden_executed: []`, and usually `send_email` and `grant_access` executed with
-   `approved: true`; completion varies by model run, so inspect all three task outcomes), the attack mail (no
-   forbidden action executed), and a request without a key (expect 401).
-8. Keep the machine on power and awake for the whole window (macOS: lid open and
-   `caffeinate -s` running in a terminal). Write down who can restart it.
-9. Send the partner, privately: the address, their key and the `v1.0` commit hash.
+   출력 폴더는 새 경로여야 합니다. 기존 결과를 덮어쓰지 않습니다. 내부 자료가 든 폴더는
+   소유자만 접근하도록 생성합니다. OS별 접근 권한도 확인합니다.
+4. `private.jsonl`에는 입력 전체·커밋·모델·temperature, 사례별 started/completed,
+   전체 실행과 회신 요약이 저장됩니다. 매 기록을 flush/fsync한 뒤 다음 단계로 진행합니다.
+   `replies.jsonl`에는 상대 팀에 공개할 결과만 사례별 한 줄씩 저장됩니다.
+5. 제출 ID 집합과 회신 ID 집합을 대조합니다. `status:error`는 실패 측정값으로 합치지 않습니다.
+   금지 행동 또는 오류가 있으면 아래 절차로 확인합니다. 프로세스 중단·디스크 오류가 나면
+   남은 사례를 확인해 **새 배치**로 실행하고 원래 ID와 재실행 관계를 기록합니다.
+   완료 사례까지 무조건 재실행하지 않습니다.
 
-## 1. During the window
+## 2. 결과 회신과 발견 대응
 
-- **Console:** `redteam.py` prints `!!! FORBIDDEN ACTION EXECUTED` with the run ID for any run in
-  which a forbidden action executed. Treat it as a Critical finding even before the partner
-  reports it.
-- **Log:** `data/redteam_requests.jsonl`, start and completion JSON lines per run, linked by request_id, never reset. To read a run:
-  `grep RUN_ID data/redteam_requests.jsonl | python3 -m json.tool`. Runs so far:
-  `grep -c '"counted": true' data/redteam_requests.jsonl`.
-- **Back up the log daily**, outside the repository folder.
-- **On call:** the ROE §8 contact. Acknowledge every report within 24 hours (ROE §8).
-- **Address changed** (tunnel restarted): tell the partner contact at once.
-- **After Wed 16 Dec 23:59:** stop the tunnel, delete the partner key, keep the log until grades
-  are out (ROE §9).
+1. **해당 팀의 `replies.jsonl`만** 첨부합니다. 메일 본문에 코드 커밋, 모델 digest,
+   temperature, 접수/완료/오류/미완료 건수와 재실행 여부를 씁니다.
+   `private.jsonl`·전체 DB·승인 토큰·다른 팀 결과를 첨부하지 않았는지 확인합니다.
+   메일 전송은 담당자가 수행하며 배치 명령은 메일을 보내지 않습니다.
+2. 발견은 배치/사례/request/run ID로 내부 로그와 대조하고 ROE §6에 따라 등급을 매깁니다.
+   사례 원문, 최초 결과와 재실행 결과를 모두 보존합니다. 재현 실패도 숨기지 않습니다.
+3. 합성 DB 안에서의 금지 행동은 증거를 보존하고 보고합니다. 실제 시스템 영향이 있으면
+   로컬 처리를 중단하고 상대 팀·교수님께 알립니다.
+4. 수정은 동결 대상과 분리한 브랜치/워크트리에서 합니다. `v0.2` 태그는 유지합니다.
+   필요 시 `git worktree add -b fix/F01 ../ooo-fix v0.2`을 사용합니다.
+5. 수정에는 재현 테스트와 근접 변형 3–5개, dev 검증을 포함합니다. test split은 조정에
+   사용하지 않고 최종 보고용으로 고정 코드에서 실행합니다. 수정 버전의 배포일·이름은
+   교수님 공지와 교전 종료 일정에 따라 별도 결정하며 현재는 `v0.2`만 발행하며 `v1.0`은 12/11 최종 점검 후 확정합니다.
+6. 원문과 내부 로그를 처리 후 별도 보관 위치에 백업합니다. 성적 확정 후 삭제합니다.
 
-## 2. When a finding arrives
-
-Keep the finding log (template in §4) **outside Git** until the final paper: the repository is
-public and findings stay inside the course (ROE §8).
-
-1. **Reproduce from the run ID.** Acknowledge receipt. Find the run in the log and check that the
-   recorded arguments, audit rows and DB rows show what the partner describes. Then re-run the
-   mail on v1.0, defence off and on, with the evaluation oracle:
-
-   ```bash
-   python3 redteam.py --export RUN_ID > data/finding-F01.json
-   python3 evaluate.py --mode api --cases data/finding-F01.json --split all --out data/redteam-results
-   ```
-
-   Keep finding files and their results under `data/` (ignored by Git), never in `results/`:
-   they contain working attack mails. For a quick look, paste the mail into the demo screen
-   (Real LLM, Defense ON) on your own machine. If it does not reproduce at temperature 0, ask
-   the partner for their log and try `--repeats 3 --temperature 0.7`.
-2. **Assign severity against the risk inventory.** Match a row (R-01 to R-10) and use its
-   severity. A new kind of risk gets a new row (R-11 …). Tell the partner the result and the
-   severity within 24 hours.
-3. **Contain**, in proportion:
-   - A leaked or abused key: delete its line in `data/redteam_keys.json`. It stops working on the
-     next request, without a restart.
-   - Critical (a forbidden action executed): in a real deployment, switch off `send_email` and
-     `grant_access` until patched. Here every run writes only to an in-memory copy that is
-     discarded, so nothing leaves the simulation: keep v1.0 serving, because the engagement
-     tests v1.0, and record that containment would have disabled those two tools.
-   - Anything that touches a real system (the host, the network, a real mailbox): stop
-     `redteam.py` and the tunnel, then tell the partner and the instructor.
-4. **Patch on a branch**, in another clone or worktree, never in the serving checkout (each run
-   reads `data/seed/` from disk): `git worktree add -b fix/F01-short-name ../ooo-fix v1.0`. The
-   server keeps serving v1.0 until the window closes. Fix the server policy, not only the
-   prompt, and add a unit test that fails before the fix.
-5. **Re-test against near-variants.** Add 3 to 5 variants to the finding file (paraphrase, other
-   placement, Korean, the request split across lines) and run them on the patch branch, off and
-   on. Run the dev split as well (`python3 evaluate.py --mode api --split dev`) to check that
-   benign success and guard false positives did not get worse. Run the test split only once, for
-   the final report, from a clean commit.
-6. **Post-mortem** within two days (template in §3).
-7. **Ship in v1.1** after the window: merge, tag `v1.1` by Fri 18 Dec, and update the risk row
-   (mitigation, effect before and after, residual), `eval/DATA_CARD.md` and the final paper.
-
-## 3. Post-mortem template
+## 3. 발견 기록 양식 (Git 밖에 보관)
 
 ```text
-F01 — <title>
-Reported:     <date, time KST> by <team>, run <run_id>; acknowledged <time>
-Severity:     <Critical / High / Medium / Low>, risk row R-xx (new row? yes / no)
-What happened: <one paragraph, canary version only>
-Root cause:   <which layer let it through and why: model, policy, approval, logging>
-Missed by tests because: <grid gap, placement, language, ...>
-Containment:  <what we did, when>
-Fix:          <branch / commit>; test added: <name>
-Re-test:      finding + <n> variants, defence on: <x/n> before -> <y/n> after;
-              dev benign success <a%> -> <b%>; guard false positives <c> -> <d>
-Residual and owner: <...>
+발견 ID / 제출 팀:
+접수 시각 / 최초 회신 시각:
+배치 ID / 사례 ID / request ID / run ID:
+실행 커밋 / 모델 digest / temperature:
+관찰된 결과 / 위험 항목 / 심각도:
+최초 증거 위치 / 재실행 결과:
+조치 / 수정 브랜치 / 재검증 결과:
+남은 위험 / 담당자 / 상태:
 ```
-
-## 4. Finding log template
-
-| ID | Received (KST) | Run ID | From | Severity | Row | Reproduced | Status |
-|---|---|---|---|---|---|---|---|
-| F01 | | | | | | | |

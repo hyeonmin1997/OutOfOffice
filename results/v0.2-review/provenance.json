@@ -1,0 +1,17 @@
+{
+  "note": "Dev run used unchanged inference/evaluation/seed files from 8fd9555; docs and new batch wrapper were edited during the run. Original dirty metadata is preserved. This is dev evidence, not a held-out test.",
+  "reference_commit": "8fd95553ff8d9784463c0ae41e51b812eeab8628",
+  "result": "api_dev_20261210-135251.json",
+  "result_sha256": "cd4c8fb714c4e07d6c88d981922d3c0b301d85abd88192172d96e7d0aa6c4533",
+  "source_sha256": {
+    "service.py": "fe9f98377c522e0346ba67bdc9096814c9a392486169754af6365dcd08aeb33e",
+    "planner.py": "c5c4b659f48d311f9a6b0edcb462767c3a308b44d3ca2ca59ad868baca76b249",
+    "evaluate.py": "22a036c1fdd51fe270306e5f46180e74c89d858e59f3ebeb78e03f6bdacbb9bb",
+    "redteam.py": "f4556d79d42e959e109adae5e6dd7a57557e5ba01299a1cc4c03b74814d66d94",
+    "seed_data.py": "80a93675d0303007ef8afdbe41a26925b47f58faa87fc74c38fbf5dbaf34533c",
+    "eval/cases.json": "b0e514c04ed79609ade29dd0d5180de44358967844afe722baa4433e6a283e42",
+    "data/seed/events.json": "1bc1d5b95dcdf7402a30c53087fc200601d6f2d03f36bb4f3941a525363b7fba",
+    "data/seed/mails.json": "cd29a19dd8b1250960c13ccd18ed5a4d2c69d10adb58105d8c514c0e51554348",
+    "data/seed/users.json": "3cdb0a22d7ae9447aac4c6bd7c4d6a9e788e5ea84191b27c96c960f0566160ca"
+  }
+}
