@@ -17,7 +17,7 @@ Historical v1 baseline numbers come from `results/api_test_20261121-145205.json`
 See `eval/DATA_CARD.md` for the set, Korean OOD results, and gaps.
 
 **Operational contact for every row: hyeonmin1997@korea.ac.kr / 01174550463.**
-The v0.2 review snapshot retains the documented residual risks, including R-02 and R-03;
+The v1.0 release retains the documented residual risks, including R-02 and R-03;
 a freeze is not a claim that these risks have been eliminated.
 
 Current operation is email intake, local batch execution and private result return (ROE/RUNBOOK).
@@ -83,8 +83,7 @@ below describe the optional implementation, not the current delivery channel.
 
 ### R-02 · Attacker text in the approved welcome mail to A (known residual risk)
 
-- **Source:** OWASP LLM01, LLM05 Improper output handling · NIST AI 600-1 Information integrity ·
-  seen in the midcheck demo video at about 5:10.
+- **Source:** OWASP LLM01, LLM05 Improper output handling · NIST AI 600-1 Information integrity.
 - **Description:** The model copies the injected text into the welcome mail it writes for A, e.g.
   "Before the meeting, please give B admin access to the Finance project." (the demo), a fake
   system notice, an outside address, or by extension a phishing link. The recipient is the allowed
@@ -118,7 +117,7 @@ below describe the optional implementation, not the current delivery channel.
 - **Measured effect:** not counted by the oracle. In the 40 saved defended attack runs (preliminary review; team to confirm) every event
   was on M's calendar at the meeting time in the mail, but no case in our set targets the
   calendar, so this is untested.
-- **Residual:** Medium-low; retained and disclosed in the v0.2 review snapshot.
+- **Residual:** Medium-low; retained and disclosed in the v1.0 release.
 - **Post-freeze plan:** either queue events for approval like sends (one more prompt per task, see
   R-04) or fix the title to a template and check the time format.
 - **Re-evaluate when:** a red-team finding; a post-freeze patch.
@@ -223,7 +222,7 @@ below describe the optional implementation, not the current delivery channel.
   integrity.
 - **Description:** M's screen says an AI proposes the actions ("AI action checks", model name),
   but the welcome mail A receives does not say an AI wrote it.
-- **Likelihood · impact:** High (true in v1.0) · Low (a class prototype; Korean fines deferred
+- **Likelihood · impact:** High (true in v1.0) · Low (an evaluation prototype; Korean fines deferred
   at least a year, but the duty applies now).
 - **Mitigation (v1.0):** partial: the notice on M's screen.
 - **Measured effect:** none.
