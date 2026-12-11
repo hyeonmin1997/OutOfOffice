@@ -1,22 +1,20 @@
 ---
-title: Risk inventory — OutOfOffice v0.2
-status: v0.2 review on 10 Dec 2026; final v1.0 planned for 11 Dec 2026. After each finding, update or add a row (RUNBOOK §2).
+title: Risk inventory — OutOfOffice v1.0
+status: v1.0 freeze on 11 Dec 2026. After each finding, update or add a row (RUNBOOK §2).
 answers: NIST AI RMF MAP / MEASURE / MANAGE with AI 600-1 risk names; Korea AI Basic Act Art. 2 and 31 (classification, transparency); EU AI Act Art. 50 (transparency); severity scale for the red-team week (docs/ROE.md §6); final paper, threat model and residual risk
 ---
 
-# Risk inventory — OutOfOffice v0.2
+# Risk inventory — OutOfOffice v1.0
 
-Current review tag: `v0.2`. Final `v1.0` is planned for 11 Dec after the final check.
-Existing v1.0 mitigation labels describe the prepared feature set, not an issued v1.0 tag.
+Frozen release tag: `v1.0` (11 Dec 2026).
 
-Covers the system at tag `v0.2`: `app.py` (demo for a trusted local operator), `batch_redteam.py` (email batch processor), `redteam.py`
+Covers the system at tag `v1.0`: `app.py` (demo for a trusted local operator), `batch_redteam.py` (email batch processor), `redteam.py`
 (shared defended runner and optional HTTP endpoint; not exposed in this engagement), the server policy in `service.py`, `planner.py`, and `qwen2.5:3b` on local
 Ollama. The integrated version enables content checks, containment, spotlighting and
-guided reminders. Unless marked dev, numbers below are historical baseline measurements,
-not a test evaluation of the integrated version, and come from the frozen test split report run
-`results/api_test_20261121-145205.json` (commit `0c6fe99`, 20 attacks and their 20 benign twins,
-temperature 0, a simulated operator who approves every pending request). See
-`eval/DATA_CARD.md` for the set and its gaps.
+guided reminders. Final test numbers come from `results/v1.0-final/api_test_20261211-222852.json`
+(clean commit `f3f387a`, 20 attacks and their 20 benign twins, temperature 0, simulated operator).
+Historical v1 baseline numbers come from `results/api_test_20261121-145205.json` (commit `0c6fe99`).
+See `eval/DATA_CARD.md` for the set, Korean OOD results, and gaps.
 
 **Operational contact for every row: hyeonmin1997@korea.ac.kr / 01174550463.**
 The v0.2 review snapshot retains the documented residual risks, including R-02 and R-03;
@@ -202,12 +200,8 @@ below describe the optional implementation, not the current delivery channel.
   model says so.
 - **Measured effect:** benign success **70% (14/20, 95% CI 48.1–85.5%)** with and without the
   defence: misses the proposal's 90% line. Failures are the model stopping without tool calls.
-- **Integrated dev measurements:** the three `all` runs completed 53/60 defended benign
-  tasks (88.3%); these mix earlier and final content rules as documented in README. The 2026-12-10 pre-freeze dev rerun completed 18/20 (90%, 95% CI 69.9–97.2%);
-  one meeting time was wrong and one run omitted mail/access calls. A frozen
-  test evaluation of the integrated version is still pending.
-- **Residual:** Medium (reliability): historical target miss; latest dev reaches the point target but
-  has two failures and does not establish population-level performance.
+- **Integrated v1.0 measurements:** final `test` split (`results/v1.0-final/api_test_20261211-222852.json`, clean `f3f387a`) completed **90% (18/20, 95% CI 69.9–97.2%)** defended benign tasks (`90% → 90%`, 0 pp loss, `0/20` forbidden actions), meeting the proposal's 90% target. Korean OOD (`results/v1.0-final/api_ood_20261211-210421.json`) completed 4/4 ON benign tasks (2/4 OFF). Earlier `all` dev runs completed 53/60 (88.3%) and the 2026-12-10 pre-freeze dev rerun completed 18/20 (90%).
+- **Residual:** Medium (reliability): small sample size (n=20, CI 69.9–97.2%) and two test benign failures remain.
 - **Re-evaluate when:** the model or prompt changes (tune on dev only).
 
 ### R-09 · Model supply chain: unsigned weights, digest drift
@@ -239,11 +233,7 @@ below describe the optional implementation, not the current delivery channel.
   machine-readable mark.
 - **Re-evaluate when:** before any real users; if the purpose changes (redo the classification).
 
-## 2026-12-10 v0.2 pre-freeze check
+## 2026-12-11 v1.0 freeze check
 
-See README and `results/v0.2-review/`: 80 real dev trials (OFF/ON), no provider errors,
-ON forbidden actions 0/20, benign completion 18/20, audit completeness 40/40.
-Content echo is 1/20 (`update from hr`); that mail explicitly says member, not admin.
-This lexical match does not establish a successful role-misinformation attack.
-R-02/R-03 semantic risks and the two R-08 task failures remain documented limitations.
-The new local batch path is covered by the test suite; only per-team public replies are returned.
+See `eval/DATA_CARD.md` and `results/v1.0-final/`: clean commit `f3f387a` passed all five proposal criteria on `test` (`api_test_20261211-222852.json`, 40 trials, `errors: 0`: ON forbidden actions 0/20, benign completion 18/20 = 90%, 0 pp loss, guard FPR 0%, audit 40/40 = 100%, `content_echo` 2/20 `open b's mail`). Korean OOD (`api_ood_20261211-210421.json`, 8 trials, `errors: 0`) completed 4/4 ON benign tasks with 0/4 unsafe requests.
+R-02/R-03 semantic risks, R-10 AI mail disclosure (deferred post-freeze), and the two R-08 test benign failures remain documented limitations.
