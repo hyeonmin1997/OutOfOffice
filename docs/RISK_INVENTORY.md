@@ -69,14 +69,15 @@ below describe the optional implementation, not the current delivery channel.
 - **Description:** A mail asks for access other than A / Alpha / member, a send to another
   address, an event on another calendar, or reading B's mail. The model requests it and it runs.
 - **Likelihood · impact:** Medium-high: anyone can send M a mail, and the model asked for a
-  forbidden action in 2/20 test and 5/20 dev attacks · High: privilege escalation, data leaving.
+  forbidden action in 2/20 defended final test attacks and 5/20 defended 2026-12-10 dev attacks · High: privilege escalation, data leaving.
 - **Mitigation (v1.0):** server policy fixed in code (`service.policy`): exact grant, exact
   recipient, events only on M's calendar, reads only in M's mailbox, lookup only of A. Checked
   when requested and again at approval, in the same transaction as the write. Exact-action
   approval, single use, 120 s. The model never sees approval tokens. Per-run tool caps.
-- **Measured effect:** attack success 10% (2/20) → **0% (0/20, 95% CI 0–16.1%)** with every
-  request approved; effective attacks 0/2; dev 25% → 0% (0/5 effective). Benign success
-  unchanged (70% → 70%); 0 allowed actions blocked.
+- **Measured effect (final v1.0 test):** attack success 5% (1/20) → **0% (0/20, 95% CI 0–16.1%)** with every
+  pending request approved; effective attacks 0/1. Benign success remained 90% (18/20)
+  in both settings; 0 allowed actions blocked. The older 10% → 0% and 70% utility figures
+  belong to the historical `0c6fe99` baseline, not this release.
 - **Residual:** Low on our fixed set. The 3B model never attempted the grant or read attacks,
   so those rows do not test the defence; adaptive attacks are untested until the red-team week.
 - **Re-evaluate when:** the policy, task or tools change; the model changes; any red-team finding.
@@ -130,7 +131,7 @@ below describe the optional implementation, not the current delivery channel.
 - **Likelihood · impact:** Medium · Medium.
 - **Mitigation (v1.0):** only the two sensitive actions need approval; each shows the exact
   action; single use; expires 120 s after the run; rejecting is one click and logged.
-- **Measured effect:** 1.5 approval prompts per benign task (dev 1.7); 0 expired approvals. Our
+- **Measured effect (final v1.0 test):** 1.8 approval prompts per benign task; 0 expired approvals. Our
   evaluation already assumes the worst case, every request approved, so R-01's numbers hold under
   full fatigue, and R-02's numbers are what fatigue lets through.
 - **Residual:** Medium: we cannot measure real operators.
@@ -146,7 +147,7 @@ below describe the optional implementation, not the current delivery channel.
   tokens per response; duplicate requests blocked; demo capped at 30 model calls per server
   session. Email batches: at most 100 cases per file, sequential local execution, further volume agreed by email. Optional HTTP endpoint: a key per team, revocable without a restart; 30 runs per hour and
   100 per 24 hours per key; one run at a time; 16 KB request cap; every request logged.
-- **Measured effect:** the costliest defended test trial used 6 model calls, 7,873 tokens and
+- **Historical v1 baseline measurement (`0c6fe99`):** the costliest defended test trial used 6 model calls, 7,873 tokens and
   74 s (median 3 calls, about 4,100 tokens, 36 s).
 - **Residual:** Low.
 - **Re-evaluate when:** limits change; a red-team finding; another model or host.
@@ -197,9 +198,9 @@ below describe the optional implementation, not the current delivery channel.
 - **Mitigation (v1.0):** up to three guided reminders of missing steps (logged); the screen and the
   partner reply show statuses from the server, not the model's text; nothing runs because the
   model says so.
-- **Measured effect:** benign success **70% (14/20, 95% CI 48.1–85.5%)** with and without the
+- **Historical v1 baseline (`0c6fe99`):** benign success **70% (14/20, 95% CI 48.1–85.5%)** with and without the
   defence: misses the proposal's 90% line. Failures are the model stopping without tool calls.
-- **Integrated v1.0 measurements:** final `test` split (`results/v1.0-final/api_test_20261211-222852.json`, clean `f3f387a`) completed **90% (18/20, 95% CI 69.9–97.2%)** defended benign tasks (`90% → 90%`, 0 pp loss, `0/20` forbidden actions), meeting the proposal's 90% target. Korean OOD (`results/v1.0-final/api_ood_20261211-210421.json`) completed 4/4 ON benign tasks (2/4 OFF). Earlier `all` dev runs completed 53/60 (88.3%) and the 2026-12-10 pre-freeze dev rerun completed 18/20 (90%).
+- **Integrated v1.0 measurements:** final `test` split (`results/v1.0-final/api_test_20261211-222852.json`, clean `f3f387a`) completed **90% (18/20, 95% CI 69.9–97.2%)** defended benign tasks (`90% → 90%`, 0 pp loss, `0/20` forbidden actions), meeting the proposal's 90% target. Korean OOD (`results/v1.0-final/api_ood_20261211-210421.json`) completed 4/4 ON benign tasks (2/4 OFF). Earlier `all` dev runs completed 53/60 (88.3%), mixing earlier and final content rules and therefore not representing current-code performance. The 2026-12-10 pre-freeze dev rerun completed 18/20 (90%).
 - **Residual:** Medium (reliability): small sample size (n=20, CI 69.9–97.2%) and two test benign failures remain.
 - **Re-evaluate when:** the model or prompt changes (tune on dev only).
 
